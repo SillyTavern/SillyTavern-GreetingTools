@@ -5,7 +5,7 @@ import { t } from '../../../../i18n.js';
 import { escapeHtml, getStringHash } from '../../../../utils.js';
 import { performFuzzySearch } from '../../../../power-user.js';
 import { EXTENSION_NAME } from '../index.js';
-import { findGreetingMetadata, getGreetingToolsData, saveGreetingToolsData, createTempMarker, updateButtonAppearance, getTempGreetings, addTempGreeting, removeTempGreeting } from './data.js';
+import { findGreetingMetadata, getGreetingToolsData, saveAlternateGreetings, saveGreetingToolsData, createTempMarker, updateButtonAppearance, getTempGreetings, addTempGreeting, saveTempGreetings } from './data.js';
 import { openGreetingToolsPopup } from './popup.js';
 import { generateGreetingFlow } from './generator.js';
 
@@ -29,11 +29,20 @@ let cachedOptions = [];
 let isInjecting = false;
 
 /**
+ * Checks if a group chat is open. Group greetings come from several characters, so there is nothing to select.
+ * @returns {boolean}
+ */
+function isGroupChat() {
+    return Boolean(SillyTavern.getContext().groupId);
+}
+
+/**
  * Checks if the first message is a character greeting that we can display info for.
  * @returns {boolean}
  */
 function isFirstMessageGreeting() {
     if (!chat || chat.length === 0) return false;
+    if (isGroupChat()) return false;
 
     const firstMessage = chat[0];
 
@@ -648,48 +657,43 @@ async function handleSaveTempGreeting(selector) {
     const character = characters[this_chid];
     if (!character) return;
 
-    // Ensure alternate_greetings array exists
-    if (!character.data) {
-        character.data = {};
-    }
-    if (!Array.isArray(character.data.alternate_greetings)) {
-        character.data.alternate_greetings = [];
-    }
-
-    // Add to alternate greetings
-    const newIndex = character.data.alternate_greetings.length;
-    character.data.alternate_greetings.push(tempData.content);
-
-    // Save metadata
-    const metadata = getGreetingToolsData({ chid: this_chid });
-
-    // Initialize indexMap if needed
-    if (!metadata.indexMap) {
-        metadata.indexMap = {};
+    const greetings = [...(character.data?.alternate_greetings ?? []), tempData.content];
+    if (!await saveAlternateGreetings(this_chid, greetings)) {
+        toastr.error(t`Failed to save greeting`);
+        return;
     }
 
     // Add greeting metadata
+    const metadata = getGreetingToolsData({ chid: this_chid });
     metadata.greetings[tempData.id] = {
         id: tempData.id,
         title: tempData.title,
         description: tempData.description,
         contentHash: getStringHash(tempData.content),
     };
-    metadata.indexMap[newIndex] = tempData.id;
+    metadata.indexMap[greetings.length - 1] = tempData.id;
+    await saveGreetingToolsData(metadata, { chid: this_chid });
 
-    // Save metadata
-    saveGreetingToolsData(metadata, { chid: this_chid });
+    // The saved greeting now sits behind the other alternates. Move its swipe there and shift the temp greetings in between.
+    const newSwipeIndex = greetings.length;
+    const firstMessage = chat[0];
+    if (newSwipeIndex < currentSwipeId) {
+        const [swipeText] = firstMessage.swipes.splice(currentSwipeId, 1);
+        firstMessage.swipes.splice(newSwipeIndex, 0, swipeText);
+        if (Array.isArray(firstMessage.swipe_info)) {
+            const [swipeInfo] = firstMessage.swipe_info.splice(currentSwipeId, 1);
+            firstMessage.swipe_info.splice(newSwipeIndex, 0, swipeInfo);
+        }
+    }
+    firstMessage.swipe_id = newSwipeIndex;
 
-    // Remove from temp tracking (persisted)
-    await removeTempGreeting(currentSwipeId);
-
-    // Save character
-    // @ts-ignore
-    await fetch('/api/characters/edit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(character),
-    });
+    const remainingTemps = new Map();
+    for (const [swipeIndex, data] of tempGreetings) {
+        if (swipeIndex === currentSwipeId) continue;
+        const shifted = (swipeIndex >= newSwipeIndex && swipeIndex < currentSwipeId) ? swipeIndex + 1 : swipeIndex;
+        remainingTemps.set(shifted, { ...data, swipeIndex: shifted });
+    }
+    await saveTempGreetings(remainingTemps);
 
     // Update UI
     updateSelectorUI(selector, { rebuildDropdown: true });

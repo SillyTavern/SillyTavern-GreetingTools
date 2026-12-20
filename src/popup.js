@@ -3,10 +3,10 @@ import { SWIPE_DIRECTION } from '../../../../constants.js';
 import { renderExtensionTemplateAsync } from '../../../../extensions.js';
 import { Popup, POPUP_TYPE, POPUP_RESULT, PopupUtils } from '../../../../popup.js';
 import { t } from '../../../../i18n.js';
-import { debounce, flashHighlight, getStringHash } from '../../../../utils.js';
+import { debounce, escapeHtml, flashHighlight, getStringHash } from '../../../../utils.js';
 import { debounce_timeout } from '../../../../constants.js';
 import { EXTENSION_NAME } from '../index.js';
-import { findGreetingMetadata, generateGreetingId, getGreetingToolsData, saveGreetingToolsData, updateButtonAppearance, createTempMarker, getTempGreetings, saveTempGreetings, removeTempGreeting } from './data.js';
+import { findGreetingMetadata, generateGreetingId, getCharacterInfo, getGreetingToolsData, saveGreetingToolsData, updateButtonAppearance, createTempMarker, getTempGreetings, saveTempGreetings, removeTempGreeting } from './data.js';
 import { greetingToolsSettings } from './settings.js';
 import {
     generateGreetingFlow,
@@ -30,6 +30,7 @@ import { loader } from '../../../../action-loader.js';
 /**
  * @typedef {Object} OpenPopupOptions
  * @property {number} [highlightSwipeIndex] - Swipe index to highlight (0 = main, 1+ = alternate)
+ * @property {boolean} [isCreate=false] - Edit the greetings of the character that is being created, which is not saved yet
  */
 
 /**
@@ -62,6 +63,9 @@ const BATCH_AUTO_FILL_MODE = {
 export class GreetingToolsPopup {
     /** @type {string} */
     #chid;
+
+    /** @type {boolean} Whether the greetings belong to a character that is not saved yet */
+    #isCreate;
 
     /** @type {Popup | null} */
     #popup = null;
@@ -101,14 +105,22 @@ export class GreetingToolsPopup {
     }
 
     /**
-     * @param {string} chid - Character ID
+     * @returns {string} Name of the character the greetings belong to
+     */
+    get #characterName() {
+        return getCharacterInfo({ chid: this.#chid, isCreate: this.#isCreate })?.name ?? '';
+    }
+
+    /**
+     * @param {string | undefined} chid - Character ID, not needed while a character is being created
      * @param {OpenPopupOptions} [options={}] - Options object
      */
     constructor(chid, options = {}) {
-        if (chid === undefined || !characters[chid]) {
+        if (!options.isCreate && (chid === undefined || !characters[chid])) {
             throw new Error('GreetingToolsPopup requires a valid character ID');
         }
-        this.#chid = chid;
+        this.#chid = /** @type {string} */ (chid);
+        this.#isCreate = options.isCreate ?? false;
         this.#highlightSwipeIndex = options.highlightSwipeIndex;
         this.#saveDebounced = /** @type {() => Promise<void>} */ (debounce(() => this.#saveAllMetadata(), debounce_timeout.relaxed));
         this.#checkReplaceNamesDebounced = /** @type {(block: HTMLElement, content: string) => void} */ (debounce(
@@ -123,7 +135,7 @@ export class GreetingToolsPopup {
      */
     async show() {
         // Ensure character has alternate_greetings array
-        if (menu_type !== 'create' && this.#chid !== undefined && this.#character) {
+        if (!this.#isCreate && this.#chid !== undefined && this.#character) {
             if (!Array.isArray(this.#character.data?.alternate_greetings)) {
                 this.#character.data.alternate_greetings = [];
             }
@@ -247,7 +259,7 @@ export class GreetingToolsPopup {
      * @returns {string[]}
      */
     #getGreetingsArray() {
-        if (menu_type === 'create') {
+        if (this.#isCreate) {
             return create_save.alternate_greetings;
         }
         return this.#character.data.alternate_greetings ?? [];
@@ -258,7 +270,7 @@ export class GreetingToolsPopup {
      * @param {string[]} greetings
      */
     #setGreetingsArray(greetings) {
-        if (menu_type === 'create') {
+        if (this.#isCreate) {
             create_save.alternate_greetings = greetings;
         } else {
             this.#character.data.alternate_greetings = greetings;
@@ -270,7 +282,7 @@ export class GreetingToolsPopup {
      * @returns {string}
      */
     #getMainGreeting() {
-        if (menu_type === 'create') {
+        if (this.#isCreate) {
             return create_save.first_message ?? '';
         }
         return this.#character.first_mes ?? '';
@@ -281,7 +293,7 @@ export class GreetingToolsPopup {
      * @param {string} content
      */
     #setMainGreeting(content) {
-        if (menu_type === 'create') {
+        if (this.#isCreate) {
             create_save.first_message = content;
         } else {
             this.#character.first_mes = content;
@@ -311,7 +323,7 @@ export class GreetingToolsPopup {
      */
     #initializeStates() {
         const greetings = this.#getGreetingsArray();
-        const metadata = getGreetingToolsData({ chid: this.#chid });
+        const metadata = getGreetingToolsData({ chid: this.#chid, isCreate: this.#isCreate });
 
         // Initialize main greeting state
         const mainContent = this.#getMainGreeting();
@@ -343,9 +355,9 @@ export class GreetingToolsPopup {
             });
         }
 
-        // Load temp greetings from chat metadata
+        // Load temp greetings from chat metadata (they belong to a chat, which a new character does not have)
         this.#tempStates = [];
-        const tempGreetings = getTempGreetings();
+        const tempGreetings = this.#isCreate ? new Map() : getTempGreetings();
         for (const [, tempData] of tempGreetings) {
             this.#tempStates.push({
                 id: tempData.id,
@@ -362,9 +374,6 @@ export class GreetingToolsPopup {
      * @returns {Promise<void>}
      */
     async #saveAllMetadata() {
-        // Don't save if we are in char creation mode
-        if (menu_type === 'create') return;
-
         /** @type {GreetingToolsData} */
         const data = {
             greetings: {},
@@ -394,7 +403,7 @@ export class GreetingToolsPopup {
             data.indexMap[i] = state.id;
         }
 
-        await saveGreetingToolsData(data, { chid: this.#chid });
+        await saveGreetingToolsData(data, { chid: this.#chid, isCreate: this.#isCreate });
     }
 
     /**
@@ -784,7 +793,7 @@ export class GreetingToolsPopup {
         // Temp greetings default to open
         const details = block.querySelector('details');
         if (details instanceof HTMLDetailsElement) {
-            details.open = forceOpen ?? this.#getToggleState(state.id) ?? isTemp;
+            details.open = forceOpen || (isTemp && !this.#toggleStates.has(state.id)) || this.#getToggleState(state.id);
         }
 
         // Set title (with temp marker if applicable)
@@ -1192,16 +1201,16 @@ export class GreetingToolsPopup {
         if (replaceTitle) {
             items.push('<div class="replace-preview-section">');
             items.push(`<div class="replace-preview-label">${t`Title`}:</div>`);
-            items.push(`<div class="replace-preview-old">${this.#truncateText(currentTitle)}</div>`);
-            items.push(`<div class="replace-preview-new">${this.#truncateText(newTitle)}</div>`);
+            items.push(`<div class="replace-preview-old">${escapeHtml(this.#truncateText(currentTitle))}</div>`);
+            items.push(`<div class="replace-preview-new">${escapeHtml(this.#truncateText(newTitle))}</div>`);
             items.push('</div>');
         }
 
         if (replaceDesc) {
             items.push('<div class="replace-preview-section">');
             items.push(`<div class="replace-preview-label">${t`Description`}:</div>`);
-            items.push(`<div class="replace-preview-old">${this.#truncateText(currentDesc, 640)}</div>`);
-            items.push(`<div class="replace-preview-new">${this.#truncateText(newDesc, 640)}</div>`);
+            items.push(`<div class="replace-preview-old">${escapeHtml(this.#truncateText(currentDesc, 640))}</div>`);
+            items.push(`<div class="replace-preview-new">${escapeHtml(this.#truncateText(newDesc, 640))}</div>`);
             items.push('</div>');
         }
 
@@ -1237,7 +1246,10 @@ export class GreetingToolsPopup {
 
         // Generate using the shared generator function
         const existingTitles = this.#getExistingTitles(state);
-        const generated = await generateTitleAndDescription(state.content, { existingTitles });
+        const generated = await generateTitleAndDescription(state.content, {
+            existingTitles,
+            characterInfo: getCharacterInfo({ chid: this.#chid, isCreate: this.#isCreate }),
+        });
         if (!generated) return false;
 
         // Helper to apply values to inputs or state
@@ -1375,7 +1387,7 @@ export class GreetingToolsPopup {
     #updateReplaceNamesButton(block, content) {
         const btn = block.querySelector('.greeting-tools-replace-names');
         if (btn instanceof HTMLElement) {
-            btn.style.display = textContainsNames(content) ? '' : 'none';
+            btn.style.display = textContainsNames(content, { charName: this.#characterName }) ? '' : 'none';
         }
     }
 
@@ -1392,7 +1404,7 @@ export class GreetingToolsPopup {
         const textarea = block.querySelector('.greeting-tools-textarea');
         if (!(textarea instanceof HTMLTextAreaElement)) return;
 
-        const replaced = replaceNamesWithMacros(textarea.value);
+        const replaced = replaceNamesWithMacros(textarea.value, { charName: this.#characterName });
         if (replaced === textarea.value) return;
 
         textarea.value = replaced;
@@ -1540,7 +1552,7 @@ export class GreetingToolsPopup {
 
         const confirm = await Popup.show.confirm(
             t`Delete Greeting`,
-            t`Are you sure you want to delete ${greetingName}?`,
+            t`Are you sure you want to delete ${escapeHtml(greetingName)}?`,
         );
 
         if (!confirm) return;
@@ -1556,7 +1568,7 @@ export class GreetingToolsPopup {
         this.#renderGreetingsList(list);
 
         // Update button count
-        updateButtonAppearance(this.#chid);
+        updateButtonAppearance(this.#chid, { isCreate: this.#isCreate });
     }
 
     /**
@@ -1598,7 +1610,7 @@ export class GreetingToolsPopup {
         }
 
         // Update button count
-        updateButtonAppearance(this.#chid);
+        updateButtonAppearance(this.#chid, { isCreate: this.#isCreate });
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -1639,6 +1651,7 @@ export class GreetingToolsPopup {
         // Use unified generation flow with callback for early UI update
         const generated = await generateGreetingFlow({
             existingTitles: this.#getAllExistingTitles(),
+            characterInfo: getCharacterInfo({ chid: this.#chid, isCreate: this.#isCreate }),
         });
 
         if (!generated) return;
@@ -1673,7 +1686,7 @@ export class GreetingToolsPopup {
         block.scrollIntoView({ behavior: 'smooth', block: 'center' });
 
         // Update button count
-        updateButtonAppearance(this.#chid);
+        updateButtonAppearance(this.#chid, { isCreate: this.#isCreate });
 
         // Show success message
         if (generated.title) {
@@ -1854,6 +1867,7 @@ export class GreetingToolsPopup {
                     existingTitles,
                     showLoader: false,
                     signal: abortController.signal,
+                    characterInfo: getCharacterInfo({ chid: this.#chid, isCreate: this.#isCreate }),
                 });
 
                 if (!generated) continue;
@@ -1925,8 +1939,8 @@ export class GreetingToolsPopup {
         // Save metadata on close
         await this.#saveAllMetadata();
 
-        // Save character if not in create mode
-        if (menu_type !== 'create') {
+        // A new character is saved by SillyTavern when it is created, so only saved characters are saved here
+        if (!this.#isCreate) {
             // Capture current swipe index before save (to restore after re-render)
             const currentSwipeIndex = chat?.[0]?.swipe_id ?? 0;
 
@@ -1987,7 +2001,7 @@ export class GreetingToolsPopup {
         }
 
         // Refresh button count
-        updateButtonAppearance(this.#chid);
+        updateButtonAppearance(this.#chid, { isCreate: this.#isCreate });
     }
 }
 
@@ -1997,7 +2011,7 @@ export class GreetingToolsPopup {
 
 /**
  * Opens the greeting tools popup for a character.
- * @param {string} chid - Character ID
+ * @param {string | undefined} chid - Character ID, not needed while a character is being created
  * @param {OpenPopupOptions} [options] - Options object
  */
 export async function openGreetingToolsPopup(chid, options = {}) {
@@ -2018,17 +2032,26 @@ export function setupButtonIntercept() {
         const target = e.target;
         if (!(target instanceof Element)) return;
 
+        // The editor button is shared with the character creation panel, so refresh its count when that opens
+        if (target.closest('#rm_button_create')) {
+            setTimeout(() => updateButtonAppearance());
+            return;
+        }
+
         const button = target.closest('.open_alternate_greetings');
         if (!button) return;
 
         e.stopImmediatePropagation();
         e.preventDefault();
 
-        const chidAttr = $(button).data('chid');
-        const chid = chidAttr !== undefined ? String(chidAttr) : undefined;
+        if (menu_type === 'create') {
+            openGreetingToolsPopup(undefined, { isCreate: true });
+            return;
+        }
 
-        if (chid !== undefined || menu_type === 'create') {
-            openGreetingToolsPopup(chid);
+        const chidAttr = $(button).data('chid');
+        if (chidAttr !== undefined) {
+            openGreetingToolsPopup(String(chidAttr));
         }
     }, true);
 }

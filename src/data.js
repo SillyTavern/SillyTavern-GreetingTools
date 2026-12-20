@@ -3,8 +3,8 @@
  * Provides types, metadata CRUD, temp greeting CRUD, and shared utility functions.
  */
 
-import { characters, this_chid, chat_metadata, saveChatConditional } from '../../../../../script.js';
-import { writeExtensionField } from '../../../../extensions.js';
+import { characters, this_chid, chat_metadata, create_save, getRequestHeaders, name2, saveChatConditional } from '../../../../../script.js';
+import { UNSET_VALUE, writeExtensionField } from '../../../../extensions.js';
 import { t, translate } from '../../../../i18n.js';
 import { EXTENSION_KEY, EXTENSION_NAME } from '../index.js';
 
@@ -25,6 +25,14 @@ import { EXTENSION_KEY, EXTENSION_NAME } from '../index.js';
  * @property {GreetingMetadata} mainGreeting - Main greeting metadata
  * @property {{ [greetingId: string]: GreetingMetadata }} greetings - Greeting metadata keyed by unique ID
  * @property {{ [index: number]: string }} indexMap - Maps greeting index to greeting ID
+ */
+
+/**
+ * @typedef {Object} CharacterInfo
+ * @property {string} name - Character name
+ * @property {string} description - Character description
+ * @property {string} personality - Character personality
+ * @property {string} scenario - Character scenario
  */
 
 /**
@@ -88,45 +96,141 @@ export function findGreetingMetadata(metadata, index, contentHash) {
 }
 
 /**
- * Gets the greeting tools data for the current character.
+ * Gets the fields of a character that are used in generation prompts and for name replacement.
+ * In the character creation window they come from the unsaved form values, because there is no saved character yet.
  * @param {Object} [options={}]
  * @param {string} [options.chid] - Character ID
- * @returns {GreetingToolsData}
+ * @param {boolean} [options.isCreate=false] - Whether the character is still being created
+ * @returns {CharacterInfo | null} The character fields, or null if the character does not exist
  */
-export function getGreetingToolsData({ chid = null } = {}) {
-    const id = chid ?? this_chid;
-    const character = characters[id];
-    if (!character) {
-        return { greetings: {}, indexMap: {}, mainGreeting: {} };
+export function getCharacterInfo({ chid = null, isCreate = false } = {}) {
+    if (isCreate) {
+        return {
+            name: create_save.name || '',
+            description: create_save.description || '',
+            personality: create_save.personality || '',
+            scenario: create_save.scenario || '',
+        };
     }
 
-    const extensions = character?.data?.extensions;
-    if (!extensions?.[EXTENSION_KEY]) {
-        return { greetings: {}, indexMap: {}, mainGreeting: {} };
-    }
+    const character = characters[chid ?? this_chid];
+    if (!character) return null;
 
-    const data = extensions[EXTENSION_KEY];
     return {
-        greetings: data.greetings ?? {},
-        indexMap: data.indexMap ?? {},
-        mainGreeting: data.mainGreeting ?? {},
+        name: character.name || name2 || '',
+        description: character.description || '',
+        personality: character.personality || '',
+        scenario: character.scenario || '',
     };
 }
 
 /**
+ * Gets the greeting tools data for the current character.
+ * @param {Object} [options={}]
+ * @param {string} [options.chid] - Character ID
+ * @param {boolean} [options.isCreate=false] - Read the data of the character that is being created
+ * @returns {GreetingToolsData}
+ */
+export function getGreetingToolsData({ chid = null, isCreate = false } = {}) {
+    const data = isCreate
+        ? create_save.extensions?.[EXTENSION_KEY]
+        : characters[chid ?? this_chid]?.data?.extensions?.[EXTENSION_KEY];
+
+    return {
+        greetings: data?.greetings ?? {},
+        indexMap: data?.indexMap ?? {},
+        mainGreeting: data?.mainGreeting ?? {},
+    };
+}
+
+/** Keeps concurrent saves in order, so the removal of old entries cannot overtake a later write. */
+let saveQueue = Promise.resolve();
+
+/**
  * Saves the greeting tools data for a character.
  * @param {GreetingToolsData} data - The data to save
- * @param {{ chid?: string }} [options]
+ * @param {{ chid?: string, isCreate?: boolean }} [options]
  * @returns {Promise<void>}
  */
-export async function saveGreetingToolsData(data, { chid = null } = {}) {
+export async function saveGreetingToolsData(data, { chid = null, isCreate = false } = {}) {
+    if (isCreate) {
+        // The character does not exist yet. SillyTavern sends this along when the character is created.
+        create_save.extensions ??= {};
+        create_save.extensions[EXTENSION_KEY] = structuredClone(data);
+        return;
+    }
+
     const id = chid ?? this_chid;
     if (id === undefined) {
         console.warn('[GreetingTools] No character selected');
         return;
     }
 
-    await writeExtensionField(id, EXTENSION_KEY, data);
+    saveQueue = saveQueue.catch(() => { }).then(async () => {
+        await removeStaleEntries(id, data);
+        await writeExtensionField(id, EXTENSION_KEY, data);
+    });
+    await saveQueue;
+}
+
+/**
+ * Removes entries that are stored on the character but not part of `data` anymore.
+ * The server merges extension data into the card, so writing `data` alone would keep them forever.
+ * @param {string} chid - Character ID
+ * @param {GreetingToolsData} data - The data that is about to be saved
+ */
+async function removeStaleEntries(chid, data) {
+    const stored = getGreetingToolsData({ chid });
+    const toUnset = (/** @type {object} */ storedEntries, /** @type {object} */ keptEntries) => Object.fromEntries(
+        Object.keys(storedEntries).filter(key => !(key in keptEntries)).map(key => [key, UNSET_VALUE]),
+    );
+
+    const stale = {
+        greetings: toUnset(stored.greetings, data.greetings),
+        indexMap: toUnset(stored.indexMap, data.indexMap),
+    };
+    if (Object.keys(stale.greetings).length === 0 && Object.keys(stale.indexMap).length === 0) return;
+
+    const response = await fetch('/api/characters/merge-attributes', {
+        method: 'POST',
+        headers: getRequestHeaders(),
+        body: JSON.stringify({ avatar: characters[chid].avatar, data: { extensions: { [EXTENSION_KEY]: stale } } }),
+    });
+    if (!response.ok) {
+        console.error('[GreetingTools] Failed to remove outdated greeting data', response.statusText);
+    }
+}
+
+/**
+ * Replaces the alternate greetings of a saved character and saves them to the character card.
+ * @param {string} chid - Character ID
+ * @param {string[]} greetings - The new alternate greetings
+ * @returns {Promise<boolean>} Whether the greetings were saved
+ */
+export async function saveAlternateGreetings(chid, greetings) {
+    const character = characters[chid];
+    if (!character) return false;
+
+    const response = await fetch('/api/characters/merge-attributes', {
+        method: 'POST',
+        headers: getRequestHeaders(),
+        body: JSON.stringify({ avatar: character.avatar, data: { alternate_greetings: greetings } }),
+    });
+    if (!response.ok) {
+        console.error('[GreetingTools] Failed to save alternate greetings', response.statusText);
+        return false;
+    }
+
+    character.data.alternate_greetings = greetings;
+    if (character.json_data) {
+        const jsonData = JSON.parse(character.json_data);
+        jsonData.data.alternate_greetings = greetings;
+        character.json_data = JSON.stringify(jsonData);
+        if (Number(chid) === Number(this_chid)) {
+            $('#character_json_data').val(character.json_data);
+        }
+    }
+    return true;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -191,9 +295,14 @@ export async function removeTempGreeting(swipeIndex) {
 /**
  * Gets the total greeting count for a character (main + alternates).
  * @param {string|null} [chid=null] - Character ID (defaults to current character)
+ * @param {boolean} [isCreate=false] - Count the greetings of the character that is being created
  * @returns {number} Total number of greetings
  */
-function getGreetingCount(chid = null) {
+function getGreetingCount(chid = null, isCreate = false) {
+    if (isCreate) {
+        return 1 + (create_save.alternate_greetings?.length ?? 0);
+    }
+
     const id = chid ?? this_chid;
     const character = characters[id];
     if (!character) return 0;
@@ -205,12 +314,16 @@ function getGreetingCount(chid = null) {
 
 /**
  * Updates the button text and tooltip to reflect the extension's functionality.
+ * Without `isCreate`, the editor button itself tells whether the character is still being created.
  * @param {string} [chid] - Character ID to get count for
+ * @param {Object} [options={}]
+ * @param {boolean} [options.isCreate] - Whether the greetings belong to the character that is being created
  */
-export function updateButtonAppearance(chid) {
+export function updateButtonAppearance(chid, { isCreate } = {}) {
     const buttons = document.querySelectorAll('.open_alternate_greetings');
-    const count = getGreetingCount(chid);
-    const tempCount = getTempGreetings().size;
+    const creating = isCreate ?? (buttons.length > 0 && $(buttons[0]).data('chid') === -1);
+    const count = getGreetingCount(chid, creating);
+    const tempCount = creating ? 0 : getTempGreetings().size;
 
     buttons.forEach(button => {
         // Update tooltip with count info

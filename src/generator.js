@@ -3,13 +3,13 @@
  * Used by both the Greeting Tools popup and the inline greeting selector.
  */
 
-import { characters, generateRaw, substituteParams, name1, name2, this_chid } from '../../../../../script.js';
+import { generateRaw, substituteParams, name1, this_chid } from '../../../../../script.js';
 import { ConnectionManagerRequestService } from '../../../../extensions/shared.js';
 import { Popup, POPUP_TYPE } from '../../../../popup.js';
 import { t } from '../../../../i18n.js';
 import { escapeRegex } from '../../../../utils.js';
 import { greetingToolsSettings, isConnectionManagerAvailable } from './settings.js';
-import { getGreetingToolsData, generateGreetingId, getTempGreetings } from './data.js';
+import { getCharacterInfo, getGreetingToolsData, generateGreetingId, getTempGreetings } from './data.js';
 import { StreamingDisplay } from '../../../../streaming-display.js';
 import { loader } from '/scripts/action-loader.js';
 
@@ -77,12 +77,13 @@ export async function showGenerateGreetingPopup({ title: popupTitle } = {}) {
 /**
  * Checks whether the given text contains the character or user name as whole words (case-sensitive).
  * @param {string} text - The text to check
+ * @param {object} [options]
+ * @param {string} [options.charName] - Name of the character (defaults to the current character)
  * @returns {boolean} True if the text contains either name
  */
-export function textContainsNames(text) {
+export function textContainsNames(text, { charName = getCharacterInfo()?.name ?? '' } = {}) {
     if (!text) return false;
 
-    const charName = characters[this_chid]?.name || name2 || '';
     const userName = name1 || '';
 
     if (charName && new RegExp(`\\b${escapeRegex(charName)}\\b`).test(text)) return true;
@@ -116,11 +117,13 @@ function applyConditionalBlocks(template, macros) {
 /**
  * Replaces character and user names with macros in the given text (case-sensitive, whole word).
  * @param {string} text - The text to process
+ * @param {object} [options]
+ * @param {string} [options.charName] - Name of the character (defaults to the current character)
  * @returns {string} Text with names replaced by macros
  */
-export function replaceNamesWithMacros(text) {
-    const charName = characters[this_chid]?.name || name2 || '';
-    const userName = name1 || '';    if (!charName && !userName) return text;
+export function replaceNamesWithMacros(text, { charName = getCharacterInfo()?.name ?? '' } = {}) {
+    const userName = name1 || '';
+    if (!charName && !userName) return text;
 
     let result = text;
 
@@ -169,31 +172,32 @@ export function getAllExistingTitles(chid = this_chid) {
  * @param {object} [options] - Generation options
  * @param {string} [options.loaderMessage] - Custom loader message
  * @param {string} [options.existingTitles] - Pre-computed existing titles (if not provided, fetched from metadata)
+ * @param {import('./data.js').CharacterInfo | null} [options.characterInfo] - Character to generate for (defaults to the current character)
  * @returns {Promise<string | null>} Generated greeting content or null on failure
  */
-export async function generateGreetingContent(customPrompt, { loaderMessage, existingTitles: providedTitles } = {}) {
+export async function generateGreetingContent(customPrompt, { loaderMessage, existingTitles: providedTitles, characterInfo = getCharacterInfo() } = {}) {
     // Build dynamic macros
     const existingTitles = providedTitles ?? getAllExistingTitles();
-    const character = characters[this_chid];
     const dynamicMacros = {
-        charDescription: character?.description || '',
-        charPersonality: character?.personality || '',
-        scenario: character?.scenario || '',
+        charDescription: characterInfo?.description || '',
+        charPersonality: characterInfo?.personality || '',
+        scenario: characterInfo?.scenario || '',
         existingTitles,
         customPrompt: customPrompt || '',
         greetingLength: greetingToolsSettings.greetingLengthValue,
     };
 
     // Pre-process {{#if key}} blocks, then substitute remaining macros
-    const systemPrompt = substituteParams(applyConditionalBlocks(greetingToolsSettings.generateGreetingSystemPrompt, dynamicMacros), { dynamicMacros });
+    const systemPrompt = substituteParams(applyConditionalBlocks(greetingToolsSettings.generateGreetingSystemPrompt, dynamicMacros), { dynamicMacros, name2Override: characterInfo?.name });
 
     // Use configurable prompts from settings
     const promptTemplate = customPrompt
         ? greetingToolsSettings.generationPromptWithTheme
         : greetingToolsSettings.generationPromptWithoutTheme;
-    const prompt = substituteParams(applyConditionalBlocks(promptTemplate, dynamicMacros), { dynamicMacros });
+    const prompt = substituteParams(applyConditionalBlocks(promptTemplate, dynamicMacros), { dynamicMacros, name2Override: characterInfo?.name });
 
     const greetingLoader = loader.show({
+        slug: 'greeting-generate',
         message: loaderMessage || t`Generating new greeting...`,
     });
 
@@ -230,7 +234,7 @@ export async function generateGreetingContent(customPrompt, { loaderMessage, exi
 
         // Replace character/user names with macros if setting is enabled
         if (greetingToolsSettings.replaceNamesWithMacros) {
-            content = replaceNamesWithMacros(content);
+            content = replaceNamesWithMacros(content, { charName: characterInfo?.name ?? '' });
         }
 
         return content;
@@ -251,33 +255,33 @@ export async function generateGreetingContent(customPrompt, { loaderMessage, exi
  * @param {string} [options.existingTitles] - Already formatted existing titles string
  * @param {boolean} [options.showLoader=true] - Whether to show the blocking loader
  * @param {AbortSignal | null} [options.signal] - Optional abort signal to cancel the generation
+ * @param {import('./data.js').CharacterInfo | null} [options.characterInfo] - Character to generate for (defaults to the current character)
  * @returns {Promise<{ title: string, description: string } | null>} Generated title/desc or null on failure
  */
-export async function generateTitleAndDescription(greetingContent, { existingTitles, showLoader = true, signal = null } = {}) {
+export async function generateTitleAndDescription(greetingContent, { existingTitles, showLoader = true, signal = null, characterInfo = getCharacterInfo() } = {}) {
     if (!greetingContent || greetingContent.trim().length === 0) {
         toastr.warning(t`Cannot generate without greeting content`);
         return null;
     }
 
-    const character = characters[this_chid];
-    if (!character) return null;
+    if (!characterInfo) return null;
 
     const titles = existingTitles ?? getAllExistingTitles();
 
     const dynamicMacros = {
-        charDescription: character.description || '',
-        charPersonality: character.personality || '',
-        scenario: character.scenario || '',
+        charDescription: characterInfo.description,
+        charPersonality: characterInfo.personality,
+        scenario: characterInfo.scenario,
         existingTitles: titles,
         titleLength: greetingToolsSettings.titleLengthValue,
         descriptionLength: greetingToolsSettings.descriptionLengthValue,
     };
 
-    const systemPrompt = substituteParams(applyConditionalBlocks(greetingToolsSettings.generateSystemPrompt, dynamicMacros), { dynamicMacros });
+    const systemPrompt = substituteParams(applyConditionalBlocks(greetingToolsSettings.generateSystemPrompt, dynamicMacros), { dynamicMacros, name2Override: characterInfo.name });
     const prompt = greetingContent;
 
     const genLoader = showLoader
-        ? loader.show({ message: t`Generating title and description...` })
+        ? loader.show({ slug: 'greeting-title-desc', message: t`Generating title and description...` })
         : null;
 
     const display = new StreamingDisplay();
@@ -363,6 +367,7 @@ export async function generateTitleAndDescription(greetingContent, { existingTit
  * @param {string} [options.loaderMessage] - Custom loader message for content generation
  * @param {string} [options.existingTitles] - Pre-computed existing titles for context
  * @param {(content: string) => void} [options.onContentGenerated] - Callback after content is generated (before title/desc)
+ * @param {import('./data.js').CharacterInfo | null} [options.characterInfo] - Character to generate for (defaults to the current character)
  * @returns {Promise<GeneratedGreeting | null>} Generated greeting data or null if cancelled/failed
  */
 export async function generateGreetingFlow({
@@ -371,6 +376,7 @@ export async function generateGreetingFlow({
     loaderMessage,
     existingTitles,
     onContentGenerated,
+    characterInfo = getCharacterInfo(),
 } = {}) {
     // Show popup
     const popupResult = await showGenerateGreetingPopup({ title: popupTitle });
@@ -382,13 +388,14 @@ export async function generateGreetingFlow({
     const tempToasts = new Set();
 
     // Show wrapping loader
-    const wrappingLoader = loader.show({ toastMode: loader.ToastMode.NONE });
+    const wrappingLoader = loader.show({ slug: 'greeting-wrap', toastMode: loader.ToastMode.NONE });
 
     try {
         // Generate content
         const content = await generateGreetingContent(customPrompt, {
             loaderMessage,
             existingTitles,
+            characterInfo,
         });
         if (!content) return null;
 
@@ -409,7 +416,7 @@ export async function generateGreetingFlow({
             tempToasts.add(successToast);
 
             // Generate title/description
-            const generated = await generateTitleAndDescription(content, { existingTitles });
+            const generated = await generateTitleAndDescription(content, { existingTitles, characterInfo });
             if (generated) {
                 title = generated.title;
                 description = generated.description;

@@ -67,6 +67,7 @@ async function checkMacroEngine() {
         powerUserSettings.experimental_macro_engine = true;
         $('#experimental_macro_engine').prop('checked', powerUserSettings.experimental_macro_engine).trigger('input');
         location.reload();
+        return;
     }
 
     await disableExtension(`third-party/${EXTENSION_NAME}`);
