@@ -1,3 +1,4 @@
+import { cleanAllGreetingToolsData } from './src/clean.js';
 import { setupButtonIntercept } from './src/popup.js';
 import { initGreetingSelector } from './src/selector.js';
 import { initSettings, injectSettingsUI } from './src/settings.js';
@@ -36,6 +37,16 @@ export async function init() {
     initialized = true;
 }
 
+/**
+ * Extension clean hook — called when the extension is uninstalled.
+ * Removes extension settings and per-character greeting metadata.
+ */
+export async function clean() {
+    console.debug(`[${EXTENSION_NAME}] Running clean hook...`);
+    await cleanAllGreetingToolsData();
+    console.debug(`[${EXTENSION_NAME}] Clean complete.`);
+}
+
 // TODO: This function is needed as long as the experimental macro engine can be off
 async function checkMacroEngine() {
     const { powerUserSettings, POPUP_RESULT } = SillyTavern.getContext();
@@ -56,6 +67,7 @@ async function checkMacroEngine() {
         powerUserSettings.experimental_macro_engine = true;
         $('#experimental_macro_engine').prop('checked', powerUserSettings.experimental_macro_engine).trigger('input');
         location.reload();
+        return;
     }
 
     await disableExtension(`third-party/${EXTENSION_NAME}`);
