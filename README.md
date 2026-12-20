@@ -1,25 +1,22 @@
 # SillyTavern Greeting Tools [Extension]
 
-[![extension version](https://img.shields.io/badge/dynamic/json?color=blue&label=extension%20version&query=%24.version&url=https%3A%2F%2Fraw.githubusercontent.com%2FWolfsblvt%2FSillyTavern-GreetingTools%2Fmain%2Fmanifest.json)](https://github.com/Wolfsblvt/SillyTavern-GreetingTools/)
-[![release version](https://img.shields.io/github/release/Wolfsblvt/SillyTavern-GreetingTools?color=lightblue&label=release)](https://github.com/Wolfsblvt/SillyTavern-GreetingTools/releases/latest)
-[![required ST version](https://img.shields.io/badge/required%20ST%20version-staging-darkred?logo=data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAABRFBMVEVHcEyEGxubFhafFRWfFRWeFBSaFhaWFRWfFRWfFRWOFhaeFRWeFBSeFBSfFRWfFRWdFRWbFBSfFBSfFBSdFRWeExOfFBSfFRWdFBSfFRWfFRWfGxudFRWeFBSTFRWeFRWeFRWfFRWcFhaeFRWfFRWeFRWfFRWfFRWeFRWeFRWeFRWgFBSgFRWfFRWfFRWgFRX26ur4+Pj9+/ugFBT9/v6fFRWtOzueFRWeFRWgFRX///+fFRX6+/vXo6OfFBSrODj6/PzIenr28PD+/f2gFRX06ur17e3dr6+rMzPTlJS5VVW+ZGT9/v7y39/y6OioMTHx//+1Skrrz8+qMDD7+/v7/Pzq0tLkvb22UVHHe3v4+Pi3WFjIgoL4+PjNjIy5XFyuQEDmzMzZpKThubn8/Py+YWHz8/P8/Pz9//+gFRX////36+tJcu2kAAAAaXRSTlMAARDDqIkMB8qyAzqXUrnQGROErSmd1o41pL4iL2oFTFiTHYt5ccZ1PF1G6ONj2/z1gv1n32CkQz/t7ceYYH+KqdZT5fSoY+XbwLSH1u8elxi8+OmeqJ78nTmbXBds8WlWNc+EwcovuYtEjPKpAAACkklEQVQ4y3VTZXfbQBBcwYlZlmSRLdmWmRpwqGFOw1BmPvf/f+/JeU3ipr0Pp/d2VzszO7cAJfj/oXiAxK5xFEU9TkoSxa1pLejggcayrMVNp2lk26w2wEvg4iUry7IATUGVPG12tlfrYB2iWjmPFJjGAxiqwYT5dyEr3MVkoUWZhgTAF0K+JRQfkyrrvhYoYcTWGVEvT/EpF/PudIAKBRTU18LQYswcR1bNiRxv0JXzDjYRzWsiIcuzKgk0OzglkMDVMW4QDiteXu5VJ7dLMBoYMxPxLV0QUk9zRK6SAEIwX+FEL0hTgRGSW00mXXY6Ce8oaw5UETiWokhqN21z9D3RUDMKH0dXo/Ozs/PRwfqbV5UgnNKodtHmydxwOPf+Mr+HJy87rT8ie5kBoLhXw/HXm5uNzf2N4/Hcxu6B6wAYtZiGxgBryNOdi+Xl70ABqsKT8WsKqr7rpAwe1ABhLCDPjT9sj39cX/88QqTgqRm1Yx1ZZAAWhKlPDElZ9vP28szM+HI9L1ADUbSIg061QlTmc252Z+nTTxer27+e5QW82evmdt0bLItvt7a2vn1ZnhTsloAXF++8pznVsu3T4xlyxi/Wqefj/UyibNFSOZq0oGKdERR/JVzd3Ht3eDhC8dHeqhZVGEcRGD2mwHAxbkEJ2Y4CUCmiapHw8lg2IyZh7BrA2bhPZHCJ6OeUFD+HVZRFYnShj21ip5FEEy4VTS1JbUZQeV71b22KEuOBHZzYZ1mx3WRZ3/X/sU2SFRTbbfIHXYyK9YdPnF+cPMlYiO5jTT33UpKbeadspxPLcqwvTNmvz8tyY2mnR+bAYtxnmHoyjdhbYZguxspkHwKZNum/1pcioYW6MJm3Yf5v+02S+Q13BVQ4NCDLNAAAAABJRU5ErkJggg==)](https://github.com/SillyTavern/SillyTavern/tree/staging)
+[![extension version](https://img.shields.io/badge/dynamic/json?color=blue&label=extension%20version&query=%24.version&url=https%3A%2F%2Fraw.githubusercontent.com%2FSillyTavern%2FSillyTavern-GreetingTools%2Fmain%2Fmanifest.json)](https://github.com/SillyTavern/SillyTavern-GreetingTools/)
+[![release version](https://img.shields.io/github/release/SillyTavern/SillyTavern-GreetingTools?color=lightblue&label=release)](https://github.com/SillyTavern/SillyTavern-GreetingTools/releases/latest)
+[![required ST version](https://img.shields.io/badge/required%20ST%20version-1.18.0%2B-darkred)](https://github.com/SillyTavern/SillyTavern/releases)
 
 A complete overhaul of greeting management in SillyTavern. Organize your character greetings with titles, descriptions, and AI-powered generation - all from a redesigned popup and an inline chat selector.
 
 This extension replaces the default "Alternate Greetings" button and popup with a much more powerful **Greeting Tools** experience. Give every greeting a name, find the one you want instantly, generate new ones with your LLM, and switch between them directly in the chat.
 
-> [!IMPORTANT]
-> This extension requires the **staging** branch of SillyTavern.
-
 > [!NOTE]
-> This extension requires the **[Experimental Macro Engine](https://docs.sillytavern.app/usage/core-concepts/macros/#macros)** to be enabled.
+> Requires SillyTavern **1.18.0** or newer, tested with 1.20.1. The **[Experimental Macro Engine](https://docs.sillytavern.app/usage/core-concepts/macros/#macros)** has to be enabled (it is by default). If it is off, the extension asks to turn it on.
 
 ## Installation
 
-Install using SillyTavern's extension installer from the URL:
+Open **Extensions → Install extension** in SillyTavern and enter the repository URL:
 
 ```txt
-https://github.com/Wolfsblvt/SillyTavern-GreetingTools
+https://github.com/SillyTavern/SillyTavern-GreetingTools
 ```
 
 ## Features
@@ -89,6 +86,8 @@ Generate a greeting on-the-fly without permanently adding it to the character.
 
 Access the extension settings under **Extensions → Greeting Tools** in SillyTavern's settings panel.
 
+- **Connection Profile for Generation** — Use a separate Connection Profile instead of the main model (requires Connection Manager). The generation is streamed, including reasoning if the model returns it.
+- **Greeting Length** and **Title & Description Length** — Preset or custom length instructions for generated text.
 - **Collapse greetings by default** — When enabled, greeting blocks in the popup start collapsed instead of expanded. Useful if you have many greetings and prefer a compact overview, or if you only want to see the descriptions.
 - **Replace names with macros in generated greetings** — When enabled (default), the extension automatically replaces the character's and user's names with `{{char}}` and `{{user}}` in any LLM-generated greeting text.
 - **Customizable prompt templates** — Expand the *Greeting Tool Prompt Templates* drawer to fully customize the prompts sent to the LLM:
@@ -100,11 +99,25 @@ Access the extension settings under **Extensions → Greeting Tools** in SillyTa
   - Any macros will be replaced as usual in prompts, before sending to the LLM.
   - Available dynamic macros are documented directly in the settings UI (e.g., `{{existingTitles}}`, `{{customPrompt}}`, `{{greetingLength}}`).
 
+### Character Creation Window
+
+The Greeting Tools button also works in the character creation window, before the character is saved. Greetings, titles and descriptions are kept with the new character when it is created. Generation uses the name, description, personality and scenario entered in the form.
+
+### Group Chats
+
+The inline selector is shown for single character chats. In group chats, the greetings of the members are not selectable.
+
+### Data sent to the LLM
+
+Nothing is sent until a generation is started (auto-fill, batch auto-fill, new greeting, temporary greeting). Then the request contains the character's description, personality and scenario, the greeting text and the titles of the existing greetings. It goes to the main API, or to the Connection Profile chosen in the settings. Costs depend on that API. The extension stores no API keys.
+
 ### How Greeting Data is Stored
 
 - **Titles, descriptions, and ID mappings** are stored in the character's extension data (`data.extensions.greeting_tools`). This means they persist with the character card and survive exports/imports.
 - **Temporary greetings** are stored in the chat metadata and are tied to a specific chat session.
 - The extension never modifies greetings that already exist — it only adds its own metadata layer on top.
+- **Removing the extension** — The broom button (*Clean extension data*) in the extension manager, or the *Also clean up extension data* option when deleting the extension, removes the extension settings and the greeting metadata of all characters. Temporary greetings in chat files stay.
+- **Duplicating a character** copies the titles and descriptions with the character card.
 
 ## Roadmap
 
@@ -113,7 +126,7 @@ This is the roadmap of planned or suggested features that might make it into a f
 - [x] Allow secondary connection via optional 'Connection Profile' that can be chosen (plus slash command)
 - [x] Stream generation of title/description if possible - also show thinking
 - [x] "Greeting Length" setting, instead of having to manually edit prompt
-- [ ] Uninstall hook with (optional) removal of any greeting data (including stored in character metadata)
+- [x] Uninstall hook with (optional) removal of any greeting data (including stored in character metadata)
 - [x] Batch auto-fill titles for all greetings at once
 - [ ] Slash commands to manage greetings, titles and descriptions
 - [ ] Greeting usage statistics (which greeting was used how often)
@@ -136,6 +149,8 @@ This list mostly functions as a personal reminder of what still needs to be done
 - [x] Refactoring / code cleanup (move functions, rename scripts, for separation of concerns) + Move most scripts into subfolder (keeping main repo page clean)
 - [x] "Replace names with macros" button in the popup for manual replacing
 - [x] "Expand" button in the in-chat widget to see full description
+- [x] Duplication of char should copy additional greeting info too
+- [x] Check and fix how greetings are handled on character creation (window without character key)
 - [ ] Store extension version in extension metadata - on update check/ask if default prompts should be updated
 
 ## License
@@ -146,4 +161,4 @@ AGPL-3.0
 
 - Discord: `@Wolfsblvt`
 - Issues and pull requests are welcome.
-- Any features/fixes should be pushed to the `dev` branch.
+- Pull requests go to the `main` branch.

@@ -7,7 +7,8 @@
     "css": "style.css",
     "author": "Wolfsblvt",
     "version": "1.0.2",
-    "homePage": "https://github.com/Wolfsblvt/SillyTavern-GreetingTools",
+    "minimum_client_version": "1.18.0",
+    "homePage": "https://github.com/SillyTavern/SillyTavern-GreetingTools",
     "hooks": {
         "activate": "init",
         "clean": "clean"
