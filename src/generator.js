@@ -4,12 +4,20 @@
  */
 
 import { characters, generateRaw, substituteParams, name1, name2, this_chid } from '../../../../../script.js';
+import { ConnectionManagerRequestService } from '../../../../extensions/shared.js';
 import { Popup, POPUP_TYPE } from '../../../../popup.js';
 import { t } from '../../../../i18n.js';
 import { escapeRegex } from '../../../../utils.js';
-import { greetingToolsSettings } from './settings.js';
+import { greetingToolsSettings, isConnectionManagerAvailable } from './settings.js';
 import { getGreetingToolsData, generateGreetingId, getTempGreetings } from './data.js';
+import { StreamingDisplay } from '../../../../streaming-display.js';
 import { loader } from '/scripts/action-loader.js';
+
+/**
+ * Default max tokens for connection profile generation requests.
+ * Used when generating via ConnectionManagerRequestService instead of the main model.
+ */
+const CONNECTION_PROFILE_MAX_TOKENS = 2048;
 
 /** Default placeholder text for the generate greeting popup */
 const GENERATE_GREETING_PLACEHOLDER = t`Describe what kind of greeting scenario you want to generate. Leave empty for a general new greeting based on the character.`;
@@ -173,6 +181,7 @@ export async function generateGreetingContent(customPrompt, { loaderMessage, exi
         scenario: character?.scenario || '',
         existingTitles,
         customPrompt: customPrompt || '',
+        greetingLength: greetingToolsSettings.greetingLengthValue,
     };
 
     // Pre-process {{#if key}} blocks, then substitute remaining macros
@@ -188,14 +197,23 @@ export async function generateGreetingContent(customPrompt, { loaderMessage, exi
         message: loaderMessage || t`Generating new greeting...`,
     });
 
+    const display = new StreamingDisplay();
+    display.show({ label: t`Generating greeting...`, icon: ConnectionManagerRequestService.getProfileIcon(greetingToolsSettings.connectionProfileId) });
+
     try {
-        const response = await generateRaw({
-            prompt,
-            systemPrompt,
-            instructOverride: true,
+        const { content: response, reasoning } = await callLLM(prompt, systemPrompt, {
+            onStream: (update) => {
+                display.updateReasoning(update.reasoning);
+                display.updateContent(update.text);
+            },
         });
 
-        console.info('[GreetingTools] Generated greeting content', { text: response });
+        // For non-streaming: show reasoning if returned
+        if (reasoning && !display.hasContent) {
+            display.updateReasoning(reasoning);
+        }
+
+        console.info('[GreetingTools] Generated greeting content', { text: response, reasoning });
 
         if (!response || typeof response !== 'string') {
             toastr.error(t`No response from LLM`);
@@ -221,6 +239,7 @@ export async function generateGreetingContent(customPrompt, { loaderMessage, exi
         toastr.error(t`Failed to generate greeting`);
         return null;
     } finally {
+        display.complete({ label: 'Generated Greeting' }); // Green LED, auto-hide after default delay
         await greetingLoader.hide();
     }
 }
@@ -231,9 +250,10 @@ export async function generateGreetingContent(customPrompt, { loaderMessage, exi
  * @param {object} [options] - Generation options
  * @param {string} [options.existingTitles] - Already formatted existing titles string
  * @param {boolean} [options.showLoader=true] - Whether to show the blocking loader
+ * @param {AbortSignal | null} [options.signal] - Optional abort signal to cancel the generation
  * @returns {Promise<{ title: string, description: string } | null>} Generated title/desc or null on failure
  */
-export async function generateTitleAndDescription(greetingContent, { existingTitles, showLoader = true } = {}) {
+export async function generateTitleAndDescription(greetingContent, { existingTitles, showLoader = true, signal = null } = {}) {
     if (!greetingContent || greetingContent.trim().length === 0) {
         toastr.warning(t`Cannot generate without greeting content`);
         return null;
@@ -249,6 +269,8 @@ export async function generateTitleAndDescription(greetingContent, { existingTit
         charPersonality: character.personality || '',
         scenario: character.scenario || '',
         existingTitles: titles,
+        titleLength: greetingToolsSettings.titleLengthValue,
+        descriptionLength: greetingToolsSettings.descriptionLengthValue,
     };
 
     const systemPrompt = substituteParams(applyConditionalBlocks(greetingToolsSettings.generateSystemPrompt, dynamicMacros), { dynamicMacros });
@@ -258,15 +280,25 @@ export async function generateTitleAndDescription(greetingContent, { existingTit
         ? loader.show({ message: t`Generating title and description...` })
         : null;
 
+    const display = new StreamingDisplay();
+    display.show({ label: t`Generating title & description...`, icon: ConnectionManagerRequestService.getProfileIcon(greetingToolsSettings.connectionProfileId) });
+
     try {
-        const response = await generateRaw({
-            prompt,
-            systemPrompt,
-            instructOverride: true,
+        const { content: response, reasoning } = await callLLM(prompt, systemPrompt, {
+            onStream: (update) => {
+                display.updateReasoning(update.reasoning);
+                display.updateContent(update.text);
+            },
+            signal,
         });
 
+        // For non-streaming: show reasoning if returned
+        if (reasoning && !display.hasContent) {
+            display.updateReasoning(reasoning);
+        }
+
         // Log full response for debugging
-        console.info('[GreetingTools] LLM response for title/description', { text: response });
+        console.info('[GreetingTools] LLM response for title/description', { text: response, reasoning });
 
         if (!response || typeof response !== 'string') {
             toastr.error(t`No response from LLM`);
@@ -310,6 +342,7 @@ export async function generateTitleAndDescription(greetingContent, { existingTit
         }
         return null;
     } finally {
+        display.complete({ label: 'Generated Greeting' }); // Green LED, auto-hide after default delay
         await genLoader?.hide();
     }
 }
@@ -397,4 +430,99 @@ export async function generateGreetingFlow({
         tempToasts.clear();
         await wrappingLoader.hide();
     }
+}
+
+/**
+ * @typedef {Object} LLMResponse
+ * @property {string} content - The generated text content
+ * @property {string} reasoning - The reasoning/thinking text (empty if unavailable)
+ */
+
+/**
+ * @typedef {Object} StreamUpdate
+ * @property {string} text - Accumulated content text so far
+ * @property {string} reasoning - Accumulated reasoning text so far
+ */
+
+/**
+ * Calls the LLM with the given prompt and system prompt.
+ * Uses ConnectionManagerRequestService if a connection profile is selected and available,
+ * otherwise falls back to generateRaw with the main model.
+ * When using CMRS with an onStream callback, enables streaming for live output.
+ * @param {string} prompt - The user prompt
+ * @param {string} systemPrompt - The system prompt
+ * @param {Object} [options]
+ * @param {(update: StreamUpdate) => void} [options.onStream] - Callback for streaming updates. Enables streaming when provided and CMRS is used.
+ * @param {AbortSignal | null} [options.signal] - Optional abort signal to cancel the request
+ * @returns {Promise<LLMResponse>} The LLM response with content and reasoning
+ */
+async function callLLM(prompt, systemPrompt, { onStream, signal = null } = {}) {
+    const profileId = greetingToolsSettings.connectionProfileId;
+
+    if (profileId && isConnectionManagerAvailable()) {
+        const messages = [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: prompt },
+        ];
+
+        // Attempt streaming if callback provided
+        if (onStream) {
+            try {
+                const streamResponse = await ConnectionManagerRequestService.sendRequest(
+                    profileId,
+                    messages,
+                    CONNECTION_PROFILE_MAX_TOKENS,
+                    { extractData: true, includePreset: true, stream: true, signal },
+                );
+
+                if (typeof streamResponse === 'function') {
+                    const generator = /** @type {AsyncGenerator<import('../../../../custom-request.js').StreamResponse>} */ (streamResponse());
+                    let finalText = '';
+                    let finalReasoning = '';
+                    for await (const chunk of generator) {
+                        finalText = chunk.text;
+                        finalReasoning = chunk.state?.reasoning || '';
+                        onStream({ text: finalText, reasoning: finalReasoning });
+                    }
+                    return { content: finalText, reasoning: finalReasoning };
+                }
+
+                // Response wasn't a stream generator — extract as non-streaming
+                return extractNonStreamingResponse(streamResponse);
+            } catch (error) {
+                console.warn('[GreetingTools] Streaming failed, falling back to non-streaming:', error);
+            }
+        }
+
+        // Non-streaming path (default or fallback from failed streaming)
+        const response = /** @type {import('../../../../custom-request.js').ExtractedData} */ (await ConnectionManagerRequestService.sendRequest(
+            profileId,
+            messages,
+            CONNECTION_PROFILE_MAX_TOKENS,
+            { extractData: true, includePreset: true, stream: false, signal },
+        ));
+        return extractNonStreamingResponse(response);
+    }
+
+    // Fallback: generateRaw (no streaming, no reasoning available)
+    // generateRaw doesn't support AbortSignal, so check before and after
+    signal?.throwIfAborted();
+    const result = await generateRaw({
+        prompt,
+        systemPrompt,
+        instructOverride: true,
+    });
+    signal?.throwIfAborted();
+    return { content: result, reasoning: '' };
+}
+
+/**
+ * Extracts content and reasoning from a non-streaming CMRS response.
+ * @param {import('../../../../custom-request.js').ExtractedData | string} response
+ * @returns {LLMResponse}
+ */
+function extractNonStreamingResponse(response) {
+    if (typeof response === 'string') return { content: response, reasoning: '' };
+    const extracted = /** @type {import('../../../../custom-request.js').ExtractedData} */ (response);
+    return { content: extracted?.content || '', reasoning: extracted?.reasoning || '' };
 }

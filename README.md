@@ -98,7 +98,7 @@ Access the extension settings under **Extensions → Greeting Tools** in SillyTa
   - **Greeting Base (without theme)** — The user prompt sent to the LLM when no theme is provided.
   - Each prompt has a **Reset to default** button to restore the built-in prompt.
   - Any macros will be replaced as usual in prompts, before sending to the LLM.
-  - Available dynamic macros are documented directly in the settings UI (e.g., `{{existingTitles}}`, `{{customPrompt}}`).
+  - Available dynamic macros are documented directly in the settings UI (e.g., `{{existingTitles}}`, `{{customPrompt}}`, `{{greetingLength}}`).
 
 ### How Greeting Data is Stored
 
@@ -110,9 +110,11 @@ Access the extension settings under **Extensions → Greeting Tools** in SillyTa
 
 This is the roadmap of planned or suggested features that might make it into a future release.
 
-- [ ] "Greeting Length" setting, instead of having to manually edit prompt
+- [x] Allow secondary connection via optional 'Connection Profile' that can be chosen (plus slash command)
+- [x] Stream generation of title/description if possible - also show thinking
+- [x] "Greeting Length" setting, instead of having to manually edit prompt
 - [ ] Uninstall hook with (optional) removal of any greeting data (including stored in character metadata)
-- [ ] Batch auto-fill titles for all greetings at once
+- [x] Batch auto-fill titles for all greetings at once
 - [ ] Slash commands to manage greetings, titles and descriptions
 - [ ] Greeting usage statistics (which greeting was used how often)
 
@@ -133,7 +135,7 @@ This list mostly functions as a personal reminder of what still needs to be done
 - [x] Make temp greeting title/desc editable and generateable
 - [x] Refactoring / code cleanup (move functions, rename scripts, for separation of concerns) + Move most scripts into subfolder (keeping main repo page clean)
 - [x] "Replace names with macros" button in the popup for manual replacing
-- [ ] "Expand" button in the in-chat widget to see full description
+- [x] "Expand" button in the in-chat widget to see full description
 - [ ] Store extension version in extension metadata - on update check/ask if default prompts should be updated
 
 ## License
@@ -144,3 +146,4 @@ AGPL-3.0
 
 - Discord: `@Wolfsblvt`
 - Issues and pull requests are welcome.
+- Any features/fixes should be pushed to the `dev` branch.
